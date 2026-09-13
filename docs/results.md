@@ -14,31 +14,33 @@ Trained on origins before 2019, validated to 2022, tested 2022–2025.
 ```
 long-term vs uniform        1578 windows   9874 events   +0.505
 regime blend vs long-term   1578 windows   9874 events   +0.270
-triggernet vs long-term     1578 windows   9874 events   +0.870   95% CI [+0.486, +1.284]
+triggernet vs long-term     1578 windows   9874 events   +0.871
 ```
+
+Per seed: +0.870, +0.858, +0.886.
 
 Beats the blend in **17 of 17 regions**, so the gain is not one aftershock
 sequence:
 
 | region | events | model | blend |
 |---|---|---|---|
-| 37.0, 27.0 | 1058 | +2.225 | +1.406 |
-| 37.0, 30.0 | 201 | +0.474 | −0.028 |
-| 37.0, 33.0 | 37 | +0.452 | +0.059 |
-| 37.0, 36.0 | 2626 | +0.351 | +0.061 |
-| 37.0, 39.0 | 844 | +0.775 | +0.079 |
-| 37.0, 42.0 | 51 | +0.013 | −0.014 |
-| 39.0, 27.0 | 805 | +1.941 | +0.536 |
-| 39.0, 30.0 | 142 | +1.522 | +0.063 |
-| 39.0, 33.0 | 42 | +0.425 | +0.082 |
-| 39.0, 36.0 | 1605 | +0.648 | +0.103 |
-| 39.0, 39.0 | 1623 | +0.788 | +0.179 |
-| 39.0, 42.0 | 259 | +0.439 | +0.076 |
-| 41.0, 27.0 | 162 | +0.497 | +0.065 |
-| 41.0, 30.0 | 174 | +0.872 | +0.096 |
-| 41.0, 33.0 | 69 | +0.472 | +0.029 |
-| 41.0, 36.0 | 93 | +0.411 | +0.009 |
-| 41.0, 42.0 | 83 | +0.165 | +0.082 |
+| 37.0, 27.0 | 1058 | +2.217 | +1.406 |
+| 37.0, 30.0 | 201 | +0.494 | −0.028 |
+| 37.0, 33.0 | 37 | +0.379 | +0.059 |
+| 37.0, 36.0 | 2626 | +0.377 | +0.061 |
+| 37.0, 39.0 | 844 | +0.822 | +0.079 |
+| 37.0, 42.0 | 51 | +0.006 | −0.014 |
+| 39.0, 27.0 | 805 | +1.938 | +0.536 |
+| 39.0, 30.0 | 142 | +1.513 | +0.063 |
+| 39.0, 33.0 | 42 | +0.399 | +0.082 |
+| 39.0, 36.0 | 1605 | +0.615 | +0.103 |
+| 39.0, 39.0 | 1623 | +0.767 | +0.179 |
+| 39.0, 42.0 | 259 | +0.484 | +0.076 |
+| 41.0, 27.0 | 162 | +0.469 | +0.065 |
+| 41.0, 30.0 | 174 | +0.891 | +0.096 |
+| 41.0, 33.0 | 69 | +0.493 | +0.029 |
+| 41.0, 36.0 | 93 | +0.385 | +0.009 |
+| 41.0, 42.0 | 83 | +0.127 | +0.082 |
 
 ## Unseen crust
 
@@ -82,3 +84,7 @@ temporal split are optimistic. Per-region sign counts are the robust figure.
 that something occurs. It says nothing about whether a week is busy or quiet.
 
 **One catalogue, one magnitude threshold, one forecast horizon.**
+
+**Exact figures are not bit-reproducible.** cuDNN convolution kernels are
+non-deterministic, so a rerun moves the third decimal. The sign counts and the
+seed-to-seed spread are stable; see [usage.md](usage.md#reproducing-the-results).

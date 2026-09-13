@@ -12,7 +12,7 @@ the long-term map after a mainshock, otherwise don't.
 
 | split | model | baseline | regions |
 |---|---|---|---|
-| unseen years, seen regions | **+0.870** | +0.270 | 17 / 17 |
+| unseen years, seen regions | **+0.871** | +0.270 | 17 / 17 |
 | unseen crust | **+0.710** | +0.327 | 2 / 2 |
 | unseen crust **and** unseen years | **+1.527** | +1.144 | 2 / 2 |
 

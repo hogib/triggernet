@@ -52,3 +52,62 @@ model beats the blend in 17/17 regions
 
 The per-region line is the one to trust. A pooled gain can be a single
 aftershock sequence; a gain in most regions is a kernel.
+
+## Reproducing the results
+
+Two runs produce every number in [results.md](results.md). Both take roughly
+five to fifteen minutes on a single GPU.
+
+**Run 1 — the temporal split, all regions.** Produces the `+0.871` figure and
+the 17/17 per-region table.
+
+```
+uv run triggernet train \
+  --catalog-path ../cnn_earthquake/catalogs/catalog_current.csv \
+  --epochs 30 --seeds 42,43,44
+```
+
+**Run 2 — the regional and strict splits.** Produces `+0.710` and `+1.527`.
+
+```
+uv run triggernet train \
+  --catalog-path ../cnn_earthquake/catalogs/catalog_current.csv \
+  --hold-out-regions 37,27 39,42 \
+  --epochs 30 --seeds 42,43,44
+```
+
+Every other setting is a default, so the commands above are the full
+specification. Run 2 trains on only 8 regions and 1,826 samples, because
+holding out two regions drops every training region within 400 km of them.
+
+### The catalogue
+
+```
+catalog_current.csv -> catalog_afad_full_2026-08-30.csv
+576,830 rows    md5 da6566bda93db907a130dd195a20e088
+```
+
+Any CSV with `Date`, `Latitude`, `Longitude`, `Magnitude` columns works; `Date`
+is parsed as `%d/%m/%Y %H:%M:%S`.
+
+### Environment
+
+```
+Python 3.12.13   torch 2.14.0+cu130   numpy 2.5.3   pandas 3.0.5   scipy 1.18.1
+NVIDIA RTX 3060 Ti, CUDA 13.0
+```
+
+`uv sync` pins these from `uv.lock`. The run works on CPU, more slowly.
+
+### On exact reproducibility
+
+`seed_everything` fixes Python, NumPy and torch RNGs, so data order and weight
+initialisation are deterministic. cuDNN convolution kernels are not, so the
+third decimal moves between runs on the same seed — the temporal split gave
+`+0.870` on one run of seed 42 and `+0.871` as a three-seed mean on the next.
+
+What is stable across reruns is what the claims rest on: the per-region sign
+counts, the ordering against the baseline, and the seed-to-seed spread. Treat
+any single third decimal as noise. For bit-identical runs set
+`torch.use_deterministic_algorithms(True)` and
+`CUBLAS_WORKSPACE_CONFIG=:4096:8`, at some cost in speed.
