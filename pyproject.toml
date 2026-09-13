@@ -1,0 +1,29 @@
+[project]
+name = "triggernet"
+version = "0.1.0"
+description = "A learned spatiotemporal triggering kernel: a CNN correction to smoothed seismicity, pooled across regions"
+readme = "README.md"
+authors = [
+    { name = "Oguzb", email = "hoguzbolat@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "torch>=2.14.0",
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "scipy>=1.14",
+]
+
+[project.scripts]
+triggernet = "triggernet.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
