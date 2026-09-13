@@ -9,6 +9,8 @@ import sys
 COMMANDS = {
     "train": ("triggernet.train",
               "train the triggering kernel and score it against the baselines"),
+    "demo": ("triggernet.demo",
+             "render one real forecast beside what actually happened"),
 }
 
 

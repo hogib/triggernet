@@ -290,14 +290,24 @@ def report(name, dataset, args, model_sets):
     print(f"  model beats the blend in {wins}/{len(by_region)} regions")
 
 
-def run(args):
-    """Builds the regions, trains the seeds and reports every split.
+def prepare_data(args, quiet=False):
+    """Loads the regions and cuts every split.
+
+    Shared by `run` and by the `demo` command, so a figure and a result are
+    built from identical data.
 
     Args:
         args: The parsed arguments of the run.
+        quiet: Suppress the progress lines.
 
     Returns:
-        0.
+        Dict with `train`, `val`, `stats`, and `splits` -- a list of
+        (name, `WindowDataset`) pairs, the first of which is always the
+        temporal test set.
+
+    Raises:
+        SystemExit: If a held-out centre cannot be read, or no candidate
+            region has enough events.
     """
     held_centres = []
     for spec in args.hold_out_regions:
@@ -309,8 +319,9 @@ def run(args):
 
     regions = candidate_regions(args.lats, args.lons, args.radius_km)
     train_regions, held_regions = split_regions(regions, held_centres)
-    print(f"Loading {len(regions)} candidate regions "
-          f"({len(held_regions)} held out)...")
+    if not quiet:
+        print(f"Loading {len(regions)} candidate regions "
+              f"({len(held_regions)} held out)...")
 
     def load(rs):
         out = []
@@ -324,8 +335,10 @@ def run(args):
     train_rd, held_rd = load(train_regions), load(held_regions)
     if not train_rd:
         sys.exit("[ERROR] no candidate region had enough events.")
-    print(f"  {len(train_rd)} usable training regions, {len(held_rd)} held out")
-    print(f"  channels: {', '.join(channel_names())}")
+    if not quiet:
+        print(f"  {len(train_rd)} usable training regions, "
+              f"{len(held_rd)} held out")
+        print(f"  channels: {', '.join(channel_names())}")
 
     d0, d1 = np.datetime64(args.train_until), np.datetime64(args.val_until)
     end = np.datetime64(args.span[1])
@@ -347,9 +360,24 @@ def run(args):
         splits.append(("strict test (unseen crust AND unseen years)",
                        WindowDataset(held_rd, date_range=(d1, end),
                                      stats=stats, **common)))
-    print(f"  samples: train {len(train_ds)}, val {len(val_ds)}, "
-          f"test {len(test_ds)}"
-          + (f", held-out regions {len(splits[1][1])}" if held_rd else ""))
+    if not quiet:
+        print(f"  samples: train {len(train_ds)}, val {len(val_ds)}, "
+              f"test {len(test_ds)}"
+              + (f", held-out regions {len(splits[1][1])}" if held_rd else ""))
+    return {"train": train_ds, "val": val_ds, "stats": stats, "splits": splits}
+
+
+def run(args):
+    """Builds the regions, trains the seeds and reports every split.
+
+    Args:
+        args: The parsed arguments of the run.
+
+    Returns:
+        0.
+    """
+    data = prepare_data(args)
+    train_ds, val_ds, splits = data["train"], data["val"], data["splits"]
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     probe = TriggerNet(width=args.width, depth=args.depth)

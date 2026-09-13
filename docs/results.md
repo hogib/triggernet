@@ -71,6 +71,31 @@ precisely where the static map fails.
 network reproduces the long-term map exactly and every reported gain is a
 measured departure from a strong forecast.
 
+## The model also works where the baseline cannot
+
+The baseline's rule declines to act in quiet windows, so it returns the
+historical map unchanged and scores exactly zero there by construction. The
+model has no switch and keeps adjusting:
+
+| regime | windows | model median | baseline median | model positive |
+|---|---|---|---|---|
+| post-mainshock | 111 | +1.118 | +0.242 | 107/111 |
+| quiet | 50 | +0.641 | +0.000 | 41/50 |
+
+Windows with at least 8 events, temporal test split, one seed. Part of the
+model's margin comes from quiet periods the rule ignores entirely.
+
+## Where it fails
+
+`triggernet demo --show worst` renders it. On 6 February 2023 — Kahramanmaraş,
+M7.8, 905 events in the following week — the model scores **−0.792** against
+the baseline's −0.102 and the historical map's zero.
+
+The rupture tore roughly 200 km through crust with no recent activity. The
+model sharpened confidently onto the existing cluster; the earthquake went
+elsewhere. Sharpening is a bet, and the largest event in the catalogue is the
+one it loses worst.
+
 ## Limits
 
 **Two held-out regions.** The regional claim rests on 2 regions and, in the

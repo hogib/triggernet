@@ -111,3 +111,27 @@ counts, the ordering against the baseline, and the seed-to-seed spread. Treat
 any single third decimal as noise. For bit-identical runs set
 `torch.use_deterministic_algorithms(True)` and
 `CUBLAS_WORKSPACE_CONFIG=:4096:8`, at some cost in speed.
+
+## Seeing what the model does
+
+```
+uv run triggernet demo --catalog-path <catalogue>
+```
+
+Trains one seed, then renders four maps side by side for a chosen window: the
+historical map, the baseline's, the model's, and where the earthquakes actually
+landed. Each is scaled to its own maximum, so the shading shows *where* a
+forecast puts probability; the information gains printed below are the
+comparison.
+
+By default it shows the median window and the **worst** window. That is
+deliberate — the model sharpens its forecast, which pays roughly threefold when
+the concentration is right and costs more than a vague forecast when it is
+wrong. A demo of only the wins misrepresents the method.
+
+```
+--show typical best worst largest    which windows to render
+--date 2023-02-06                    also render the window nearest a date
+```
+
+`--date` picks the busiest region among those sharing that origin.
