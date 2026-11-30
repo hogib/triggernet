@@ -17,6 +17,11 @@ dependencies = [
 [project.scripts]
 triggernet = "triggernet.cli:main"
 
+[project.optional-dependencies]
+viz = [
+    "matplotlib>=3.11.2",
+]
+
 [dependency-groups]
 dev = ["pytest>=8.0"]
 

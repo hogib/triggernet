@@ -13,6 +13,8 @@ COMMANDS = {
              "render one real forecast beside what actually happened"),
     "export": ("triggernet.export",
                "write a saved run's forecast maps for figures and animations"),
+    "render": ("triggernet.render",
+               "animate exported maps (needs the viz extra: uv run --extra viz)"),
 }
 
 
