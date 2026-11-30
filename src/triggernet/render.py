@@ -34,6 +34,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib import animation  # noqa: E402
+import matplotlib.dates as mdates  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap, Normalize  # noqa: E402
 from matplotlib.collections import LineCollection, PolyCollection  # noqa: E402
 
@@ -172,8 +173,8 @@ def event_sizes(mag):
     return 6.0 * 2.2 ** (np.asarray(mag) - 3.0)
 
 
-def lift_colorbar(fig, ax, im):
-    cb = fig.colorbar(im, ax=ax, fraction=0.025, pad=0.01)
+def lift_colorbar(fig, ax, im, fraction=0.025):
+    cb = fig.colorbar(im, ax=ax, fraction=fraction, pad=0.01)
     ticks = np.arange(-LOG2_CLIP, LOG2_CLIP + 1)
     cb.set_ticks(ticks)
     cb.set_ticklabels([f"{2 ** t:g}×" if t >= 0 else f"1/{2 ** -t:g}×" for t in ticks])
@@ -229,9 +230,9 @@ def render_national(m, base, out, fps, dpi):
              "lines: GEM active faults   not a probability that an earthquake occurs",
              fontsize=7.5, color=INK2)
 
-    days = np.arange(origins[0], origins[-1] + 1)
+    days = np.arange(origins[0], origins[-1] + np.timedelta64(1, "D"))
     counts = np.histogram(ev_t.astype("datetime64[D]").astype(np.int64),
-                          bins=np.append(days, days[-1] + 1).astype(np.int64))[0]
+                          bins=np.append(days, days[-1] + np.timedelta64(1, "D")).astype(np.int64))[0]
     axs.bar(days.astype("datetime64[D]").astype("O"), np.maximum(counts, 0.8), width=1.0,
             color="#9c9c9c", linewidth=0)
     axs.set_yscale("log")
@@ -239,7 +240,7 @@ def render_national(m, base, out, fps, dpi):
     axs.tick_params(labelsize=7, colors=INK2)
     for s in ("top", "right"):
         axs.spines[s].set_visible(False)
-    span = axs.axvspan(origins[0].astype("O"), (origins[0] + 7).astype("O"),
+    span = axs.axvspan(origins[0].astype("O"), (origins[0] + np.timedelta64(7, "D")).astype("O"),
                        color="#ec4647", alpha=0.25, lw=0)
 
     vals = np.full(rr.shape, np.nan, np.float32)
@@ -266,9 +267,8 @@ def render_national(m, base, out, fps, dpi):
             else:
                 lab.set_text("")
         title.set_text(f"Week from {t}   ·   {int(sel.sum())} events")
-        x0 = t.astype("O")
-        span.set_xy([[x0, 0], [x0, 1], [(t + 7).astype("O"), 1], [(t + 7).astype("O"), 0],
-                     [x0, 0]])
+        span.set_x(mdates.date2num(t.astype("O")))
+        span.set_width(7)
         return [im, sc, big, title, span, *labels]
 
     write(fig, frame, len(origins), out, fps, dpi)
@@ -321,7 +321,7 @@ def render_region(m, base, out, center, start, end, fps, dpi):
     cb.set_label("share of next week's events per cell", fontsize=8, color=INK2)
     cb.ax.tick_params(labelsize=7, colors=INK2)
     cb.outline.set_visible(False)
-    lift_colorbar(fig, axes[1], ims[1])
+    lift_colorbar(fig, axes[1], ims[1], fraction=0.04)
     title = fig.suptitle("", x=0.03, ha="left", fontsize=12, color=INK)
     fig.text(0.03, 0.03, f"Region centred {la:.0f}°N {lo:.0f}°E, 150 km radius   "
              "circles: M≥3 events of the next 7 days   lines: GEM active faults",
