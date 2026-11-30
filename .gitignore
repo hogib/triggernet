@@ -11,3 +11,9 @@ wheels/
 
 # pytest
 .pytest_cache/
+
+# Runs, maps, downloaded basemaps and the private writeup
+runs/
+catalogs/
+basemap/
+report/

@@ -11,6 +11,8 @@ COMMANDS = {
               "train the triggering kernel and score it against the baselines"),
     "demo": ("triggernet.demo",
              "render one real forecast beside what actually happened"),
+    "export": ("triggernet.export",
+               "write a saved run's forecast maps for figures and animations"),
 }
 
 

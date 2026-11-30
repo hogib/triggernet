@@ -21,7 +21,11 @@ least 400 km from any training region, testing whether the kernel transfers to
 crust the model has never seen.
 """
 import argparse
+import csv
+import datetime as dt
 import sys
+import time
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -33,6 +37,7 @@ from triggernet.dataset import (RegionData, WindowDataset, candidate_regions,
                                 collate, split_regions)
 from triggernet.evaluate import ScoreSet, WindowScore, log_likelihood
 from triggernet.features import channel_names, fit_standardiser
+from triggernet import runio
 from triggernet.model import TriggerNet, event_nll
 from triggernet.seeding import seed_everything
 
@@ -110,6 +115,10 @@ def add_args(p):
                    help="comma-separated seeds; results are reported per seed "
                         "and pooled")
     g.add_argument("--num-workers", type=int, default=2)
+    g.add_argument("--save-dir", default=None, metavar="DIR",
+                   help="keep each seed's best weights, the scores and a "
+                        "provenance record here (see runio.py); `triggernet "
+                        "export` reads it")
     return p
 
 
@@ -226,23 +235,32 @@ def train_one_seed(seed, train_ds, val_ds, args, device):
             total += float(loss.detach()); n += k
         return total / max(n, 1)
 
-    best, best_state, stale = float("inf"), None, 0
+    best, best_state, stale, best_epoch = float("inf"), None, 0, 0
+    t0 = time.time()
     for e in range(args.epochs):
+        lr = opt.param_groups[0]["lr"]
         tr = epoch_nll(train_loader, True)
         sched.step()
         with torch.no_grad():
             va = epoch_nll(val_loader, False)
+        took = (time.time() - t0) / (e + 1)
         print(f"  [seed {seed}] epoch {e + 1}/{args.epochs} "
-              f"train NLL {tr:.4f}  val NLL {va:.4f}")
+              f"train NLL {tr:.4f}  val NLL {va:.4f}  lr {lr:.2e}  "
+              f"{took:.1f} s/epoch  ETA {took * (args.epochs - e - 1):.0f} s "
+              f"(at most)", flush=True)
         if va < best - 1e-5:
             best, best_state, stale = va, {k: v.clone() for k, v in
                                            model.state_dict().items()}, 0
+            best_epoch = e + 1
         else:
             stale += 1
             if stale >= args.patience:
+                print(f"  [seed {seed}] stopped: {args.patience} epochs without "
+                      f"improvement; best epoch {best_epoch}", flush=True)
                 break
     if best_state is not None:
         model.load_state_dict(best_state)
+    model.best_val_nll, model.best_epoch = best, best_epoch
     return model
 
 
@@ -254,8 +272,17 @@ def report(name, dataset, args, model_sets):
         dataset: The `WindowDataset` scored.
         args: The parsed arguments of the run.
         model_sets: List of (seed, `ScoreSet`) for the model.
+
+    Returns:
+        The printed numbers as a dict, for `results.json`.
     """
     base = baseline_scores(dataset, args)
+    out = {"split": name, "n_windows": len(dataset),
+           "n_events": base["long"].n_events,
+           "long_vs_uniform": base["long"].bootstrap(),
+           "blend_vs_long": base["blend"].bootstrap(),
+           "seeds": {str(seed): s.bootstrap() for seed, s in model_sets},
+           "regions": []}
     print(f"\n{'=' * 70}\n{name}: {len(dataset)} windows, "
           f"{base['long'].n_events} events\n{'=' * 70}")
     print(f"  {base['long'].describe()}")
@@ -284,10 +311,42 @@ def report(name, dataset, args, model_sets):
         m_ig = float(np.mean([sum(s.windows[i].gain for i in idx) / n_ev
                               for _, s in model_sets]))
         wins += m_ig > b_ig
+        out["regions"].append({"center": list(centre), "n_windows": len(idx),
+                               "n_events": n_ev, "model": m_ig, "blend": b_ig})
         print(f"    {centre[0]:>5.1f},{centre[1]:<6.1f} {len(idx):>4} windows "
               f"{n_ev:>5} events   model {m_ig:+.3f}   blend {b_ig:+.3f}"
               f"   {'win' if m_ig > b_ig else '   '}")
     print(f"  model beats the blend in {wins}/{len(by_region)} regions")
+    out["model_mean_ig"] = float(np.mean(igs))
+    out["wins"], out["n_regions"] = int(wins), len(by_region)
+    return out
+
+
+def window_rows(name, dataset, base, model_sets):
+    """One row per scored window, for `windows.csv`.
+
+    Args:
+        name: The split.
+        dataset: The `WindowDataset` scored.
+        base: Its `baseline_scores`.
+        model_sets: List of (seed, `ScoreSet`).
+
+    Returns:
+        List of dicts. Log-likelihoods are totals over the window's events;
+        `alpha` is the blend's weight on recent activity (0 outside the
+        post-mainshock regime).
+    """
+    rows = []
+    for i, (rd, o, cells) in enumerate(dataset.samples):
+        lw, bw = base["long"].windows[i], base["blend"].windows[i]
+        row = {"split": name, "lat": rd.region.center[0], "lon": rd.region.center[1],
+               "origin": str(o)[:10], "n_events": len(cells),
+               "ll_uniform": lw.reference_log_lik, "ll_long": lw.log_lik,
+               "ll_blend": bw.log_lik, "alpha": bw.alpha}
+        for seed, s in model_sets:
+            row[f"ll_seed{seed}"] = s.windows[i].log_lik
+        rows.append(row)
+    return rows
 
 
 def prepare_data(args, quiet=False):
@@ -376,23 +435,55 @@ def run(args):
     Returns:
         0.
     """
+    started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    save_dir = Path(args.save_dir) if args.save_dir else None
+    if save_dir is not None:
+        if (save_dir / "provenance.json").exists():
+            sys.exit(f"[ERROR] {save_dir} already holds a finished run.")
+        save_dir.mkdir(parents=True, exist_ok=True)
     data = prepare_data(args)
     train_ds, val_ds, splits = data["train"], data["val"], data["splits"]
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     probe = TriggerNet(width=args.width, depth=args.depth)
     print(f"Device: {device}\n  [model] {probe.n_parameters} parameters, "
-          f"correction initialised to zero (starts at the long-term map)\n")
+          f"correction initialised to zero (starts at the long-term map)\n",
+          flush=True)
 
     models = []
     for seed in (int(s) for s in args.seeds.split(",")):
-        models.append((seed, train_one_seed(seed, train_ds, val_ds, args, device)))
+        m = train_one_seed(seed, train_ds, val_ds, args, device)
+        models.append((seed, m))
+        if save_dir is not None:
+            runio.save_seed(save_dir, seed, m, data["stats"], args,
+                            {"best_val_nll": m.best_val_nll,
+                             "best_epoch": m.best_epoch})
 
+    results, rows = [], []
     for name, ds in splits:
         base = baseline_scores(ds, args)
-        report(name, ds, args,
-               [(seed, score_model(m, ds, base["long_ll"], device, args))
-                for seed, m in models])
+        sets = [(seed, score_model(m, ds, base["long_ll"], device, args))
+                for seed, m in models]
+        results.append(report(name, ds, args, sets))
+        rows += window_rows(name, ds, base, sets)
+
+    if save_dir is not None:
+        runio.write_json(save_dir / "results.json", results)
+        tmp = save_dir / "windows.csv.tmp"
+        with open(tmp, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+        tmp.replace(save_dir / "windows.csv")
+        regions = sorted({s[0].region.center for s in train_ds.samples})
+        runio.write_provenance(save_dir, args, started, {
+            "samples": {"train": len(train_ds), "val": len(val_ds),
+                        **{name: len(ds) for name, ds in splits}},
+            "training_regions": [list(c) for c in regions],
+            "seeds": {str(seed): {"best_epoch": m.best_epoch,
+                                  "best_val_nll": m.best_val_nll}
+                      for seed, m in models}})
+        print(f"\nsaved to {save_dir}", flush=True)
     return 0
 
 

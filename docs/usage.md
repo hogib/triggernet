@@ -112,6 +112,33 @@ any single third decimal as noise. For bit-identical runs set
 `torch.use_deterministic_algorithms(True)` and
 `CUBLAS_WORKSPACE_CONFIG=:4096:8`, at some cost in speed.
 
+## Keeping a run
+
+```
+uv run triggernet train --catalog-path <catalogue> --save-dir runs/temporal
+```
+
+`--save-dir` keeps each seed's best-epoch weights with the training
+standardiser (`seed<N>.pt`), the printed scores (`results.json`), one row per
+scored window (`windows.csv`) and a provenance record (`provenance.json`: argv,
+arguments, commit, versions, catalogue hash), written last so its presence
+marks a finished run. Each epoch logs the losses, learning rate, seconds per
+epoch and an upper bound on the time left.
+
+## Exporting forecast maps
+
+```
+uv run triggernet export --run-dir runs/temporal \
+    --start 2022-01-01 --end 2025-09-18 --step-days 1 \
+    --out runs/temporal/maps_2022_2025.npz
+```
+
+Writes the long-term, blend and model maps of every region at every origin
+(daily here, though scoring origins are weekly; every input is built from
+events before the origin), the region geometry and the catalogue's events, for
+figures and animations. The maps say where events will fall if any do, not
+whether any will.
+
 ## Seeing what the model does
 
 ```
