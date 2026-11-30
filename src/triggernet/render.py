@@ -173,8 +173,11 @@ def event_sizes(mag):
     return 6.0 * 2.2 ** (np.asarray(mag) - 3.0)
 
 
-def lift_colorbar(fig, ax, im, fraction=0.025):
-    cb = fig.colorbar(im, ax=ax, fraction=fraction, pad=0.01)
+def lift_colorbar(fig, ax, im, fraction=0.025, cax=None):
+    if cax is not None:
+        cb = fig.colorbar(im, cax=cax)
+    else:
+        cb = fig.colorbar(im, ax=ax, fraction=fraction, pad=0.01)
     ticks = np.arange(-LOG2_CLIP, LOG2_CLIP + 1)
     cb.set_ticks(ticks)
     cb.set_ticklabels([f"{2 ** t:g}×" if t >= 0 else f"1/{2 ** -t:g}×" for t in ticks])
@@ -189,7 +192,7 @@ def window_events(m, ev_t, t, fwd):
     return sel
 
 
-def render_national(m, base, out, fps, dpi):
+def render_national(m, base, out, fps, dpi, still=None):
     lift = lift_log2(m)
     rr, ii, jj, inside, lons, lats = mosaic_index(m)
     origins = m["origins"].astype("datetime64[D]")
@@ -197,10 +200,9 @@ def render_national(m, base, out, fps, dpi):
     fwd = np.timedelta64(int(round(float(m["forward_days"]) * 86400)), "s")
 
     fig = plt.figure(figsize=(12.8, 7.2), dpi=dpi, facecolor="white")
-    ax = fig.add_axes([0.03, 0.25, 0.86, 0.68])
-    axs = fig.add_axes([0.06, 0.07, 0.80, 0.12])
-    cax_host = fig.add_axes([0.90, 0.30, 0.02, 0.58])
-    cax_host.axis("off")
+    ax = fig.add_axes([0.02, 0.24, 0.86, 0.65])
+    axs = fig.add_axes([0.06, 0.05, 0.80, 0.10])
+    cax = fig.add_axes([0.89, 0.36, 0.012, 0.42])
     lon0, lon1, lat0, lat1 = EXTENT
     base.draw_under(ax)
     im = ax.imshow(np.full(rr.shape, np.nan), origin="lower", extent=(lon0, lon1, lat0, lat1),
@@ -212,9 +214,10 @@ def render_national(m, base, out, fps, dpi):
         dlat = float(m["radius_km"]) / 111.195
         ax.plot(lo + dlat / np.cos(np.radians(la)) * np.cos(th), la + dlat * np.sin(th),
                 color=INK2, lw=0.3, ls=":" if held else "-", alpha=0.5, zorder=2)
+    past = ax.scatter([], [], s=4, color="#7a7a7a", linewidths=0, zorder=4.5)
     sc = ax.scatter([], [], s=[], facecolors="none", edgecolors=INK, linewidths=0.7, zorder=5)
     big = ax.scatter([], [], s=[], facecolors="none", edgecolors=INK, linewidths=1.6, zorder=6)
-    labels = [ax.text(0, 0, "", fontsize=8, color=INK, zorder=7) for _ in range(8)]
+    labels = [ax.text(0, 0, "", fontsize=8, color=INK, zorder=7) for _ in range(4)]
     ax.set_xlim(lon0, lon1)
     ax.set_ylim(lat0, lat1)
     ax.set_aspect(1 / np.cos(np.radians(0.5 * (lat0 + lat1))))
@@ -222,13 +225,17 @@ def render_national(m, base, out, fps, dpi):
     ax.set_yticks([])
     for s in ax.spines.values():
         s.set_visible(False)
-    title = ax.set_title("", loc="left", fontsize=12, color=INK)
-    lift_colorbar(fig, cax_host, im)
-    fig.text(0.03, 0.955, "Where triggernet expects next week's earthquakes, compared with "
-             "the long-term map", fontsize=10, color=INK2)
-    fig.text(0.03, 0.205, "circles: M≥3 events of the next 7 days (thick: M≥5)   "
-             "lines: GEM active faults   not a probability that an earthquake occurs",
-             fontsize=7.5, color=INK2)
+    title = fig.text(0.03, 0.955, "", fontsize=13, color=INK)
+    lift_colorbar(fig, None, im, cax=cax)
+    fig.text(0.03, 0.918, "Where triggernet expects next week's earthquakes, compared with "
+             "the long-term map (red: more than usual, blue: less)", fontsize=9.5, color=INK2)
+    fig.text(0.03, 0.198, "gray dots: M≥3 events of the past 7 days (what the model saw)   "
+             "circles: M≥3 events of the next 7 days (thick: M≥5)   "
+             "faded: squares holding less than an even share of the forecast", fontsize=7.5,
+             color=INK2)
+    fig.text(0.03, 0.180, "lines: GEM active faults   the maps say where events fall if any "
+             "do; they are not a probability that an earthquake occurs", fontsize=7.5,
+             color=INK2)
 
     days = np.arange(origins[0], origins[-1] + np.timedelta64(1, "D"))
     counts = np.histogram(ev_t.astype("datetime64[D]").astype(np.int64),
@@ -244,13 +251,24 @@ def render_national(m, base, out, fps, dpi):
                        color="#ec4647", alpha=0.25, lw=0)
 
     vals = np.full(rr.shape, np.nan, np.float32)
+    alph = np.zeros(rr.shape, np.float32)
+    nsup = m["support"].reshape(len(m["support"]), -1).sum(axis=1)
+    r_in, i_in, j_in = rr[inside], ii[inside], jj[inside]
 
     def frame(k):
         t = origins[k]
-        v = lift[rr[inside], k, ii[inside], jj[inside]]
-        vals[inside] = v
+        vals[inside] = lift[r_in, k, i_in, j_in]
+        # A square's opacity follows the share of the forecast it holds: full at
+        # an even share (1 / supported cells) and above, fading below it, so
+        # ratios between two near-empty maps do not dominate the picture.
+        share = m["p_model"][r_in, k, i_in, j_in] * nsup[r_in]
+        alph[inside] = np.clip(np.sqrt(np.nan_to_num(share)), 0.08, 1.0) * 0.92
         im.set_data(vals)
+        im.set_alpha(alph)
         sel = window_events(m, ev_t, t.astype("datetime64[s]"), fwd)
+        pw = window_events(m, ev_t, t.astype("datetime64[s]") - fwd, fwd)
+        past.set_offsets(np.c_[m["ev_lon"][pw], m["ev_lat"][pw]] if pw.any()
+                         else np.empty((0, 2)))
         mags = m["ev_mag"][sel]
         xy = np.c_[m["ev_lon"][sel], m["ev_lat"][sel]]
         sc.set_offsets(xy if len(xy) else np.empty((0, 2)))
@@ -269,12 +287,12 @@ def render_national(m, base, out, fps, dpi):
         title.set_text(f"Week from {t}   ·   {int(sel.sum())} events")
         span.set_x(mdates.date2num(t.astype("O")))
         span.set_width(7)
-        return [im, sc, big, title, span, *labels]
+        return [im, past, sc, big, title, span, *labels]
 
-    write(fig, frame, len(origins), out, fps, dpi)
+    write(fig, frame, len(origins), out, fps, dpi, still, origins)
 
 
-def render_region(m, base, out, center, start, end, fps, dpi):
+def render_region(m, base, out, center, start, end, fps, dpi, still=None):
     r = int(np.argmin([haversine_km(center[0], center[1], np.array([la]), np.array([lo]))[0]
                        for la, lo in m["centers"]]))
     origins = m["origins"].astype("datetime64[D]")
@@ -294,7 +312,7 @@ def render_region(m, base, out, center, start, end, fps, dpi):
     fig.subplots_adjust(left=0.03, right=0.95, top=0.86, bottom=0.08, wspace=0.18)
     pm = m["p_model"][r][keep]
     vmax = float(np.nanpercentile(pm[:, sup], 99.5))
-    ims, scs = [], []
+    ims, scs, pasts = [], [], []
     for ax, (cmap, norm, name) in zip(axes, [
             (SEQUENTIAL, Normalize(0, vmax), "Where the model expects the next week's events"),
             (DIVERGING, Normalize(-LOG2_CLIP, LOG2_CLIP), "Model ÷ long-term map")]):
@@ -307,6 +325,7 @@ def render_region(m, base, out, center, start, end, fps, dpi):
         dlat = float(m["radius_km"]) / 111.195
         ax.plot(lo + dlat / np.cos(np.radians(la)) * np.cos(th), la + dlat * np.sin(th),
                 color=INK2, lw=0.6, zorder=2)
+        pasts.append(ax.scatter([], [], s=5, color="#7a7a7a", linewidths=0, zorder=4.5))
         scs.append(ax.scatter([], [], s=[], facecolors="none", edgecolors=INK,
                               linewidths=0.7, zorder=5))
         ax.set_xlim(c0, c1)
@@ -324,7 +343,8 @@ def render_region(m, base, out, center, start, end, fps, dpi):
     lift_colorbar(fig, axes[1], ims[1], fraction=0.04)
     title = fig.suptitle("", x=0.03, ha="left", fontsize=12, color=INK)
     fig.text(0.03, 0.03, f"Region centred {la:.0f}°N {lo:.0f}°E, 150 km radius   "
-             "circles: M≥3 events of the next 7 days   lines: GEM active faults",
+             "gray dots: M≥3 events of the past 7 days   circles: M≥3 events of the next 7 days"
+             "   lines: GEM active faults",
              fontsize=7.5, color=INK2)
 
     def frame(q):
@@ -336,18 +356,30 @@ def render_region(m, base, out, center, start, end, fps, dpi):
         ims[1].set_data(b)
         sel = window_events(m, ev_t, t.astype("datetime64[s]"), fwd) & inreg
         xy = np.c_[m["ev_lon"][sel], m["ev_lat"][sel]]
+        pw = window_events(m, ev_t, t.astype("datetime64[s]") - fwd, fwd) & inreg
+        for s in pasts:
+            s.set_offsets(np.c_[m["ev_lon"][pw], m["ev_lat"][pw]] if pw.any()
+                          else np.empty((0, 2)))
         for s in scs:
             s.set_offsets(xy if len(xy) else np.empty((0, 2)))
             s.set_sizes(event_sizes(m["ev_mag"][sel]))
         title.set_text(f"Week from {t}   ·   {int(sel.sum())} events")
-        return [*ims, *scs, title]
+        return [*ims, *pasts, *scs, title]
 
-    write(fig, frame, len(keep), out, fps, dpi)
+    write(fig, frame, len(keep), out, fps, dpi, still, origins[keep])
 
 
-def write(fig, frame, n, out, fps, dpi):
+def write(fig, frame, n, out, fps, dpi, still=None, dates=None):
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
+    if still is not None:
+        hit = np.flatnonzero(dates == np.datetime64(still))
+        if not len(hit):
+            sys.exit(f"[ERROR] no frame on {still}")
+        frame(int(hit[0]))
+        fig.savefig(out, dpi=dpi, facecolor="white")
+        print(f"wrote {out}", flush=True)
+        return
     tmp = out.with_name(out.stem + ".tmp" + out.suffix)
     w = animation.FFMpegWriter(fps=fps, codec="libx264", bitrate=-1,
                                extra_args=["-pix_fmt", "yuv420p", "-crf", "20"])
@@ -374,16 +406,18 @@ def main():
     p.add_argument("--end", default=None, metavar="YYYY-MM-DD")
     p.add_argument("--fps", type=int, default=15)
     p.add_argument("--dpi", type=int, default=150)
+    p.add_argument("--still", default=None, metavar="YYYY-MM-DD",
+                   help="write the one frame of this origin as an image (--out .png/.pdf)")
     a = p.parse_args()
     m = dict(np.load(a.maps))
     base = Basemap(a.basemap)
     if a.what == "national":
-        render_national(m, base, a.out, a.fps, a.dpi)
+        render_national(m, base, a.out, a.fps, a.dpi, a.still)
     else:
         if not (a.center and a.start and a.end):
             sys.exit("[ERROR] region needs --center, --start and --end")
         c = tuple(float(v) for v in a.center.split(","))
-        render_region(m, base, a.out, c, a.start, a.end, a.fps, a.dpi)
+        render_region(m, base, a.out, c, a.start, a.end, a.fps, a.dpi, a.still)
     return 0
 
 
